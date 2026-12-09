@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { BookOpenText, ChevronDown, ListChecks, Search } from 'lucide-react';
 import clsx from 'clsx';
@@ -110,6 +111,7 @@ export default function SkillsPage() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Поиск по названию или описанию…"
+          aria-label="Поиск по навыкам"
           className="w-full bg-transparent text-sm outline-none placeholder:text-mist/70"
         />
       </div>
@@ -171,6 +173,19 @@ export default function SkillsPage() {
           ))}
         </div>
       )}
+
+      {/* Переход к навигатору */}
+      <div className="mt-10 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-cream/70 p-5">
+        <p className="min-w-56 flex-1 text-[13px] leading-relaxed text-mist">
+          Не знаете, с чего начать? Навигатор подберёт навыки под вашу эмоцию и её силу — за минуту.
+        </p>
+        <Link
+          href="/"
+          className="rounded-full bg-ink px-5 py-2.5 text-xs font-bold text-cream transition-transform hover:-translate-y-0.5"
+        >
+          Открыть навигатор
+        </Link>
+      </div>
     </div>
   );
 }

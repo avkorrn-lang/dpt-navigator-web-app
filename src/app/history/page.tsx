@@ -50,26 +50,57 @@ function monthKey(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
+// Русские формы множественного числа: 1 день, 2 дня, 5 дней
+function plural(n: number, one: string, few: string, many: string) {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+  return many;
+}
+
+// Дата в родительном падеже: «9 декабря 2026 г.»
+function dayLabel(day: number, base: Date) {
+  return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(
+    new Date(base.getFullYear(), base.getMonth(), day),
+  );
+}
+
 export default function HistoryPage() {
   const [cursor, setCursor] = useState(() => new Date());
-  const [entries, setEntries] = useState<EntryRow[]>([]);
-  const [logs, setLogs] = useState<LogRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<{
+    month: string;
+    entries: EntryRow[];
+    logs: LogRow[];
+  } | null>(null);
+  const [failedMonth, setFailedMonth] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
   const [selected, setSelected] = useState<number | null>(() => new Date().getDate());
 
   const mk = monthKey(cursor);
 
+  // Загрузка и ошибка — производные: загрузка идёт, пока данные не совпали с текущим месяцем
+  const loading = !data || data.month !== mk;
+  const loadError = failedMonth === mk && !loading;
+  const entries = useMemo(() => (data?.month === mk ? data.entries : []), [data, mk]);
+  const logs = useMemo(() => (data?.month === mk ? data.logs : []), [data, mk]);
+
   useEffect(() => {
-    setLoading(true);
+    let cancelled = false;
     fetch(`/api/history?userKey=${getUserKey()}&month=${mk}`)
       .then((r) => r.json())
       .then((d) => {
-        setEntries(d.entries ?? []);
-        setLogs(d.logs ?? []);
+        if (cancelled) return;
+        setData({ month: mk, entries: d.entries ?? [], logs: d.logs ?? [] });
+        setFailedMonth(null);
       })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [mk]);
+      .catch(() => {
+        if (!cancelled) setFailedMonth(mk);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mk, reload]);
 
   const byDay = useMemo(() => {
     const map = new Map<number, EntryRow[]>();
@@ -138,9 +169,18 @@ export default function HistoryPage() {
       {/* Статистика месяца */}
       <div className="mt-6 grid grid-cols-3 gap-2.5 sm:gap-3">
         {[
-          { v: entries.length, l: 'обращений в этом месяце' },
-          { v: activeDays, l: 'дней с записями' },
-          { v: doneCount, l: 'навыков выполнено' },
+          {
+            v: entries.length,
+            l: plural(entries.length, 'обращение в этом месяце', 'обращения в этом месяце', 'обращений в этом месяце'),
+          },
+          {
+            v: activeDays,
+            l: plural(activeDays, 'день с записями', 'дня с записями', 'дней с записями'),
+          },
+          {
+            v: doneCount,
+            l: plural(doneCount, 'навык выполнен', 'навыка выполнено', 'навыков выполнено'),
+          },
         ].map((s) => (
           <div key={s.l} className="rounded-2xl border border-line bg-card p-4 shadow-card sm:p-5">
             <p className="font-display text-3xl font-bold text-pine-deep sm:text-4xl">{s.v}</p>
@@ -223,6 +263,19 @@ export default function HistoryPage() {
               <Loader2 size={13} className="animate-spin" /> Загружаем историю…
             </p>
           )}
+          {loadError && !loading && (
+            <div className="mt-4 rounded-2xl border border-ember/50 bg-ember-soft p-4 text-center">
+              <p className="text-xs font-semibold text-ember">
+                Не удалось загрузить историю — проверьте соединение
+              </p>
+              <button
+                onClick={() => setReload((r) => r + 1)}
+                className="mt-2.5 cursor-pointer rounded-full bg-ink px-4 py-1.5 text-xs font-bold text-cream transition-transform hover:-translate-y-0.5 active:scale-95"
+              >
+                Повторить
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Детали дня */}
@@ -247,9 +300,7 @@ export default function HistoryPage() {
                 animate={{ opacity: 1 }}
                 className="flex h-full min-h-48 flex-col items-center justify-center text-center"
               >
-                <p className="font-display text-lg font-bold">
-                  {selected} {monthLabel}
-                </p>
+                <p className="font-display text-lg font-bold">{dayLabel(selected, cursor)}</p>
                 <p className="mt-2 max-w-56 text-sm font-semibold text-mist">
                   В этот день записей нет
                 </p>
@@ -267,9 +318,7 @@ export default function HistoryPage() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.25 }}
               >
-                <p className="font-display text-lg font-bold">
-                  {selected} {monthLabel}
-                </p>
+                <p className="font-display text-lg font-bold">{dayLabel(selected, cursor)}</p>
                 <div className="mt-4 space-y-4">
                   {selectedEntries.map((e) => {
                     const meta = EMOTION_MAP[e.emotion];
