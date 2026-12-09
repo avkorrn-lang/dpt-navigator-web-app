@@ -4,11 +4,14 @@ import { profiles } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import type { ProfileType } from '@/lib/emotions';
 
+// Приватные данные (результат психологического профилирования) — запрещаем кэширование
+const NO_STORE = { 'Cache-Control': 'no-store' };
+
 export async function GET(req: NextRequest) {
   const userKey = req.nextUrl.searchParams.get('userKey');
-  if (!userKey) return NextResponse.json({ profile: null });
+  if (!userKey) return NextResponse.json({ profile: null }, { headers: NO_STORE });
   const rows = await db.select().from(profiles).where(eq(profiles.userKey, userKey)).limit(1);
-  return NextResponse.json({ profile: rows[0] ?? null });
+  return NextResponse.json({ profile: rows[0] ?? null }, { headers: NO_STORE });
 }
 
 export async function POST(req: NextRequest) {
