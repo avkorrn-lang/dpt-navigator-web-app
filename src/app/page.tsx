@@ -7,6 +7,7 @@ import {
   ArrowRight,
   ArrowLeft,
   RotateCcw,
+  Settings2,
   TriangleAlert,
   Quote,
   Compass,
@@ -14,14 +15,15 @@ import {
   Shield,
   HeartHandshake,
   Loader2,
+  Check,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { EMOTIONS, EMOTION_MAP, LEVEL_INFO, type IntensityLevel, type ProfileType } from '@/lib/emotions';
 import { SKILLS, MODULE_LABELS, type ModuleKey } from '@/lib/skills';
-import { QUIZ_QUESTIONS, PROFILE_INFO, type QuizAnswer } from '@/lib/quiz';
+import { QUIZ_QUESTIONS, PROFILE_INFO, PROFILE_CARDS, type QuizAnswer } from '@/lib/quiz';
 import SkillCard, { type SkillLogState } from '@/components/SkillCard';
 
-type Screen = 'loading' | 'welcome' | 'quiz' | 'profileResult' | 'nav' | 'results';
+type Screen = 'loading' | 'welcome' | 'quiz' | 'profileResult' | 'profileSwitch' | 'nav' | 'results';
 
 interface Profile {
   profileType: ProfileType;
@@ -61,6 +63,9 @@ export default function Page() {
   const [quizIndex, setQuizIndex] = useState(0);
   const [answers, setAnswers] = useState<QuizAnswer[]>([]);
   const [savingQuiz, setSavingQuiz] = useState(false);
+  const [quizError, setQuizError] = useState(false);
+  const [manualBusy, setManualBusy] = useState<ProfileType | null>(null);
+  const [manualError, setManualError] = useState(false);
 
   // Навигатор
   const [emotion, setEmotion] = useState<string | null>(null);
@@ -68,6 +73,7 @@ export default function Page() {
   const [intensity, setIntensity] = useState(5);
   const [crisis, setCrisis] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState(false);
 
   // Результат
   const [result, setResult] = useState<RecResult | null>(null);
@@ -84,6 +90,27 @@ export default function Page() {
       .then((d) => {
         if (d.profile) {
           setProfile(d.profile);
+          // Восстанавливаем последние выборы навигатора (эмоция, интенсивность),
+          // чтобы они не терялись при переходах между страницами приложения
+          try {
+            const saved = sessionStorage.getItem('dbt_nav_state');
+            if (saved) {
+              const s = JSON.parse(saved) as Partial<{
+                emotion: string;
+                subtype: string | null;
+                intensity: number;
+                crisis: boolean;
+              }>;
+              if (s.emotion && EMOTION_MAP[s.emotion]) {
+                setEmotion(s.emotion);
+                setSubtype(typeof s.subtype === 'string' ? s.subtype : null);
+                setIntensity(Math.max(1, Math.min(10, Number(s.intensity) || 5)));
+                setCrisis(Boolean(s.crisis));
+              }
+            }
+          } catch {
+            /* повреждённое состояние — просто начинаем с чистого листа */
+          }
           setScreen('nav');
         } else {
           setScreen('welcome');
@@ -92,39 +119,91 @@ export default function Page() {
       .catch(() => setScreen('welcome'));
   }, []);
 
+  // Сохраняем выборы навигатора, чтобы они не терялись при переходах на другие страницы
+  useEffect(() => {
+    if (screen !== 'nav') return;
+    try {
+      sessionStorage.setItem(
+        'dbt_nav_state',
+        JSON.stringify({ emotion, subtype, intensity, crisis }),
+      );
+    } catch {
+      /* приватный режим браузера — просто не сохраняем */
+    }
+  }, [screen, emotion, subtype, intensity, crisis]);
+
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [screen]);
 
   /* ---------- Профилирование ---------- */
+  const postQuiz = (finalAnswers: QuizAnswer[]) => {
+    setSavingQuiz(true);
+    setQuizError(false);
+    const key = getUserKey();
+    fetch('/api/profile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userKey: key, answers: finalAnswers }),
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!d.profile) throw new Error('no profile');
+        setProfile(d.profile);
+        setTimeout(() => {
+          setScreen('profileResult');
+          setSavingQuiz(false);
+        }, 400);
+      })
+      .catch(() => {
+        setSavingQuiz(false);
+        setQuizError(true);
+      });
+  };
+
   const answerQuestion = (a: QuizAnswer) => {
     const next = [...answers, a];
     setAnswers(next);
     if (quizIndex + 1 < QUIZ_QUESTIONS.length) {
       setTimeout(() => setQuizIndex(quizIndex + 1), 220);
     } else {
-      setSavingQuiz(true);
-      const key = getUserKey();
-      fetch('/api/profile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userKey: key, answers: next }),
-      })
-        .then((r) => r.json())
-        .then((d) => {
-          setProfile(d.profile);
-          setTimeout(() => {
-            setScreen('profileResult');
-            setSavingQuiz(false);
-          }, 400);
-        })
-        .catch(() => setSavingQuiz(false));
+      postQuiz(next);
     }
+  };
+
+  const goBackQuiz = () => {
+    setQuizError(false);
+    if (quizIndex === 0) {
+      setScreen(profile ? 'nav' : 'welcome');
+    } else {
+      setQuizIndex(quizIndex - 1);
+      setAnswers(answers.slice(0, quizIndex - 1));
+    }
+  };
+
+  const selectManualProfile = (type: ProfileType) => {
+    if (manualBusy) return;
+    setManualBusy(type);
+    setManualError(false);
+    fetch('/api/profile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userKey: getUserKey(), manual: true, profileType: type }),
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!d.profile) throw new Error('no profile');
+        setProfile(d.profile);
+        setScreen('nav');
+      })
+      .catch(() => setManualError(true))
+      .finally(() => setManualBusy(null));
   };
 
   const retakeQuiz = () => {
     setAnswers([]);
     setQuizIndex(0);
+    setQuizError(false);
     setScreen('quiz');
   };
 
@@ -132,6 +211,7 @@ export default function Page() {
   const submit = async () => {
     if (!emotion || submitting) return;
     setSubmitting(true);
+    setSubmitError(false);
     try {
       const key = getUserKey();
       const res = await fetch('/api/session', {
@@ -146,7 +226,7 @@ export default function Page() {
       setLogs(init);
       setScreen('results');
     } catch {
-      /* игнорируем — пользователь может повторить */
+      setSubmitError(true);
     } finally {
       setSubmitting(false);
     }
@@ -158,6 +238,12 @@ export default function Page() {
     setIntensity(5);
     setCrisis(false);
     setResult(null);
+    setSubmitError(false);
+    try {
+      sessionStorage.removeItem('dbt_nav_state');
+    } catch {
+      /* нет доступа к sessionStorage — не критично */
+    }
     setScreen('nav');
   };
 
@@ -261,6 +347,12 @@ export default function Page() {
                 >
                   Определить мой профиль <ArrowRight size={16} />
                 </button>
+                <button
+                  onClick={() => setScreen('profileSwitch')}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-line-strong bg-card px-6 py-3.5 text-sm font-bold text-ink/80 transition-colors hover:border-ink/40"
+                >
+                  Я знаю свой профиль
+                </button>
                 <Link
                   href="/about"
                   className="rounded-full border border-line-strong bg-card px-6 py-3.5 text-sm font-bold text-ink/80 transition-colors hover:border-ink/40"
@@ -268,6 +360,10 @@ export default function Page() {
                   Как это работает
                 </Link>
               </div>
+              <p className="mt-4 text-xs leading-relaxed text-mist">
+                Тест — 8 вопросов, около двух минут. Профиль можно сменить в любой момент — тест можно
+                перепройти или выбрать стиль вручную.
+              </p>
 
               <div className="mt-14 grid gap-3 sm:grid-cols-3">
                 {[
@@ -309,16 +405,14 @@ export default function Page() {
             className="mx-auto max-w-2xl py-10 sm:py-16"
           >
             <div className="mb-8 flex items-center justify-between">
-              {profile ? (
-                <button
-                  onClick={() => setScreen('nav')}
-                  className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-semibold text-mist hover:text-ink"
-                >
-                  <ArrowLeft size={15} /> Назад
-                </button>
-              ) : (
-                <span />
-              )}
+              <button
+                onClick={goBackQuiz}
+                disabled={savingQuiz}
+                className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-semibold text-mist transition-colors hover:text-ink disabled:opacity-50"
+              >
+                <ArrowLeft size={15} />
+                {quizIndex === 0 ? (profile ? 'К навигатору' : 'На главную') : 'Назад'}
+              </button>
               <span className="text-xs font-bold tracking-wide text-mist uppercase">
                 Вопрос {quizIndex + 1} из {QUIZ_QUESTIONS.length}
               </span>
@@ -347,7 +441,7 @@ export default function Page() {
                     <button
                       key={v}
                       onClick={() => answerQuestion(v)}
-                      disabled={savingQuiz}
+                      disabled={savingQuiz || quizError}
                       className="group flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-line bg-card p-5 text-left shadow-card transition-all hover:border-pine/50 hover:shadow-lift active:scale-[0.99] disabled:opacity-50"
                     >
                       <span className="grid size-6 shrink-0 place-items-center rounded-full border-2 border-line-strong transition-colors group-hover:border-pine" />
@@ -364,6 +458,21 @@ export default function Page() {
               <p className="mt-6 flex items-center gap-2 text-sm font-semibold text-pine">
                 <Loader2 size={15} className="animate-spin" /> Определяем ваш профиль…
               </p>
+            )}
+            {quizError && (
+              <div className="mt-5 flex flex-wrap items-center gap-3 rounded-2xl border border-ember/50 bg-ember-soft p-4">
+                <TriangleAlert size={18} className="shrink-0 text-ember" />
+                <p className="min-w-40 flex-1 text-[13px] leading-relaxed text-ink/80">
+                  Не удалось сохранить результат. Проверьте соединение и попробуйте ещё раз — ваши
+                  ответы не потеряны.
+                </p>
+                <button
+                  onClick={() => postQuiz(answers)}
+                  className="cursor-pointer rounded-full bg-ink px-4 py-2 text-xs font-bold text-cream transition-transform hover:-translate-y-0.5 active:scale-95"
+                >
+                  Отправить снова
+                </button>
+              </div>
             )}
           </motion.section>
         )}
@@ -403,9 +512,47 @@ export default function Page() {
                     </li>
                   ))}
                 </ul>
+                {profile && profile.impulsiveScore + profile.hypercontrolScore > 0 && (
+                  <div className="mt-6 rounded-2xl border border-line bg-cream/60 p-4">
+                    <div className="flex h-3 overflow-hidden rounded-full bg-ink/[0.06]">
+                      <div
+                        className="h-full"
+                        style={{
+                          width: `${(profile.impulsiveScore / QUIZ_QUESTIONS.length) * 100}%`,
+                          background: '#C2542C',
+                        }}
+                      />
+                      <div
+                        className="h-full"
+                        style={{
+                          width: `${(profile.hypercontrolScore / QUIZ_QUESTIONS.length) * 100}%`,
+                          background: '#5C5DA3',
+                        }}
+                      />
+                    </div>
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+                      <span className="text-ember">Импульсивность · {profile.impulsiveScore} из {QUIZ_QUESTIONS.length}</span>
+                      <span className="text-[#5C5DA3]">Гиперконтроль · {profile.hypercontrolScore} из {QUIZ_QUESTIONS.length}</span>
+                    </div>
+                    {profile.impulsiveScore === profile.hypercontrolScore && (
+                      <p className="mt-3 text-[12.5px] leading-relaxed text-mist">
+                        Ответы разделились поровну — у вас выражены черты обоих стилей. Стартово выбран
+                        импульсивный профиль: его навыки наиболее универсальны. Если чувствуете, что
+                        это не про вас, —{' '}
+                        <button
+                          onClick={() => setScreen('profileSwitch')}
+                          className="cursor-pointer font-bold text-pine underline underline-offset-2"
+                        >
+                          выберите профиль вручную
+                        </button>
+                        .
+                      </p>
+                    )}
+                  </div>
+                )}
                 <p className="mt-6 text-xs leading-relaxed text-mist">
                   Профиль — это склонность, а не диагноз. Он помогает подбирать навыки: вы всегда
-                  можете перепройти профилирование.
+                  можете перепройти тест или выбрать профиль вручную.
                 </p>
                 <div className="mt-8 flex flex-wrap gap-3">
                   <button
@@ -420,8 +567,136 @@ export default function Page() {
                   >
                     <RotateCcw size={14} /> Перепройти
                   </button>
+                  <button
+                    onClick={() => setScreen('profileSwitch')}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-line-strong px-5 py-3 text-sm font-bold text-ink/70 hover:border-ink/40"
+                  >
+                    <Settings2 size={14} /> Выбрать вручную
+                  </button>
                 </div>
               </div>
+            </div>
+          </motion.section>
+        )}
+
+        {/* ================= ВЫБОР / СМЕНА ПРОФИЛЯ ================= */}
+        {screen === 'profileSwitch' && (
+          <motion.section
+            key="profileSwitch"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.35 }}
+            className="mx-auto max-w-3xl py-10 sm:py-14"
+          >
+            <button
+              onClick={() => setScreen(profile ? 'nav' : 'welcome')}
+              className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-semibold text-mist transition-colors hover:text-ink"
+            >
+              <ArrowLeft size={15} /> Назад
+            </button>
+            <h1 className="mt-5 font-display text-3xl font-bold tracking-tight sm:text-4xl">
+              Ваш профиль <span className="text-pine">регуляции</span>
+            </h1>
+            <p className="mt-3 max-w-xl text-sm leading-relaxed text-mist">
+              Профиль определяет, какие навыки навигатор поставит в приоритет. Выберите тот, что
+              ближе к вам, — или пройдите короткий тест, если сомневаетесь.
+            </p>
+
+            <div className="mt-7 grid gap-4 sm:grid-cols-2">
+              {PROFILE_CARDS.map((card) => {
+                const active = profile?.profileType === card.type;
+                return (
+                  <div
+                    key={card.type}
+                    className={clsx(
+                      'flex flex-col rounded-3xl border bg-card p-6 shadow-card',
+                      active ? 'border-transparent ring-2' : 'border-line',
+                    )}
+                    style={
+                      active ? ({ '--tw-ring-color': card.accent } as React.CSSProperties) : undefined
+                    }
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <span
+                        className="grid size-12 place-items-center rounded-2xl text-white"
+                        style={{ background: card.accent }}
+                      >
+                        {card.type === 'impulsive' ? <Zap size={22} /> : <Shield size={22} />}
+                      </span>
+                      {active && (
+                        <span
+                          className="rounded-full px-2.5 py-1 text-[11px] font-bold text-white"
+                          style={{ background: card.accent }}
+                        >
+                          Текущий профиль
+                        </span>
+                      )}
+                    </div>
+                    <h2 className="mt-4 font-display text-xl font-bold">{card.title}</h2>
+                    <p className="mt-2 text-[13px] leading-relaxed text-ink/75">{card.tagline}</p>
+                    <ul className="mt-4 flex-1 space-y-2">
+                      {card.bullets.map((b) => (
+                        <li
+                          key={b}
+                          className="flex gap-2.5 text-[12.5px] leading-relaxed text-ink/75"
+                        >
+                          <span
+                            className="mt-1.5 size-1.5 shrink-0 rounded-full"
+                            style={{ background: card.accent }}
+                          />
+                          {b}
+                        </li>
+                      ))}
+                    </ul>
+                    <button
+                      onClick={() => selectManualProfile(card.type)}
+                      disabled={active || manualBusy !== null}
+                      className={clsx(
+                        'mt-5 inline-flex cursor-pointer items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-bold transition-all active:scale-[0.98] disabled:cursor-default',
+                        active
+                          ? 'text-white'
+                          : 'bg-ink text-cream hover:-translate-y-0.5 disabled:opacity-40 disabled:hover:translate-y-0',
+                      )}
+                      style={active ? { background: card.accent } : undefined}
+                    >
+                      {active ? (
+                        <>
+                          <Check size={15} strokeWidth={3} /> Выбран
+                        </>
+                      ) : manualBusy === card.type ? (
+                        <>
+                          <Loader2 size={15} className="animate-spin" /> Сохраняем…
+                        </>
+                      ) : (
+                        'Выбрать этот профиль'
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {manualError && (
+              <div className="mt-5 flex flex-wrap items-center gap-3 rounded-2xl border border-ember/50 bg-ember-soft p-4">
+                <TriangleAlert size={18} className="shrink-0 text-ember" />
+                <p className="min-w-40 flex-1 text-[13px] leading-relaxed text-ink/80">
+                  Не удалось сохранить профиль. Проверьте соединение и попробуйте ещё раз.
+                </p>
+              </div>
+            )}
+
+            <div className="mt-8 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-cream/70 p-5">
+              <p className="min-w-56 flex-1 text-[13px] leading-relaxed text-mist">
+                Сомневаетесь? Тест из 8 вопросов определит стиль по вашим реакциям, а не по
+                самооценке.
+              </p>
+              <button
+                onClick={retakeQuiz}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-line-strong bg-card px-5 py-2.5 text-xs font-bold text-ink/75 transition-colors hover:border-ink/40"
+              >
+                <RotateCcw size={13} /> Пройти тест заново
+              </button>
             </div>
           </motion.section>
         )}
@@ -447,13 +722,14 @@ export default function Page() {
               </div>
               {profileInfo && (
                 <button
-                  onClick={retakeQuiz}
-                  title="Перепройти профилирование"
+                  onClick={() => setScreen('profileSwitch')}
+                  title="Сменить профиль регуляции"
+                  aria-label={`Профиль: ${profileInfo.title}. Нажмите, чтобы сменить`}
                   className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-line bg-card px-3.5 py-2 text-xs font-bold shadow-card transition-colors hover:border-ink/40"
                 >
                   <span className="size-2.5 rounded-full" style={{ background: profileInfo.accent }} />
                   {profileInfo.title}
-                  <RotateCcw size={12} className="text-mist" />
+                  <Settings2 size={12} className="text-mist" />
                 </button>
               )}
             </div>
@@ -593,7 +869,13 @@ export default function Page() {
                 </div>
               </div>
 
-              <p className="mt-4 text-[13px] leading-relaxed text-mist">{band.focus}</p>
+              {emotion ? (
+                <p className="mt-4 text-[13px] leading-relaxed text-mist">{band.focus}</p>
+              ) : (
+                <p className="mt-4 text-[13px] leading-relaxed text-mist">
+                  Сначала выберите эмоцию выше — затем оцените, насколько она сильна.
+                </p>
+              )}
 
               {/* Кризисный переключатель — укороченный текст */}
               <label
@@ -615,6 +897,16 @@ export default function Page() {
                   </span>
                 </span>
               </label>
+
+              {submitError && (
+                <div className="mt-5 flex flex-wrap items-center gap-3 rounded-2xl border border-ember/50 bg-ember-soft p-4">
+                  <TriangleAlert size={18} className="shrink-0 text-ember" />
+                  <p className="min-w-40 flex-1 text-[13px] leading-relaxed text-ink/80">
+                    Не удалось подобрать навыки — проверьте соединение и нажмите «Подобрать навыки»
+                    ещё раз.
+                  </p>
+                </div>
+              )}
 
               <button
                 onClick={submit}
