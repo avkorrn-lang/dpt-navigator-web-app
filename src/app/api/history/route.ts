@@ -3,11 +3,14 @@ import { db } from '@/db';
 import { entries, skillLogs } from '@/db/schema';
 import { and, eq, gte, lt, inArray, asc } from 'drizzle-orm';
 
+// Приватные данные (история обращений) — запрещаем кэширование
+const NO_STORE = { 'Cache-Control': 'no-store' };
+
 export async function GET(req: NextRequest) {
   try {
     const userKey = req.nextUrl.searchParams.get('userKey');
     const month = req.nextUrl.searchParams.get('month'); // YYYY-MM
-    if (!userKey) return NextResponse.json({ entries: [], logs: [] });
+    if (!userKey) return NextResponse.json({ entries: [], logs: [] }, { headers: NO_STORE });
 
     let rows;
     if (month && /^\d{4}-\d{2}$/.test(month)) {
@@ -32,7 +35,7 @@ export async function GET(req: NextRequest) {
       ? await db.select().from(skillLogs).where(inArray(skillLogs.entryId, ids))
       : [];
 
-    return NextResponse.json({ entries: rows, logs });
+    return NextResponse.json({ entries: rows, logs }, { headers: NO_STORE });
   } catch (e) {
     console.error(e);
     return NextResponse.json({ error: 'failed' }, { status: 500 });
