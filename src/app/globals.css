@@ -37,6 +37,11 @@
   * {
     -webkit-tap-highlight-color: transparent;
   }
+  /* Видимый фокус при навигации с клавиатуры (не мешает мыши) */
+  :focus-visible {
+    outline: 2px solid var(--color-pine);
+    outline-offset: 2px;
+  }
 }
 
 @layer utilities {
@@ -83,6 +88,11 @@ input[type="range"].dbt-range::-moz-range-thumb {
 }
 input[type="range"].dbt-range::-moz-range-track {
   background: transparent;
+}
+/* Фокус слайдера интенсивности при навигации с клавиатуры */
+input[type="range"].dbt-range:focus-visible {
+  outline: 2px solid var(--color-pine);
+  outline-offset: 3px;
 }
 
 /* Тонкие скроллбары */
