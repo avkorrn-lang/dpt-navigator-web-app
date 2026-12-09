@@ -23,6 +23,7 @@ export default function Header() {
       <Link
         key={item.href}
         href={item.href}
+        aria-current={active ? 'page' : undefined}
         className={clsx(
           'inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-semibold transition-colors whitespace-nowrap',
           active ? 'bg-ink text-cream' : 'text-ink/70 hover:bg-cream hover:text-ink',
@@ -60,6 +61,7 @@ export default function Header() {
             <Link
               key={item.href}
               href={item.href}
+              aria-current={active ? 'page' : undefined}
               className={clsx(
                 'inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap',
                 active ? 'bg-ink text-cream' : 'text-ink/70 hover:bg-cream hover:text-ink',
