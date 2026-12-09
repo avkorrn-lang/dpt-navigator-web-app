@@ -1,6 +1,8 @@
 // Вопросы первичного профилирования: определяют доминирующий стиль регуляции.
 // Ответ 'I' — черта импульсивного стиля, 'H' — черта гиперконтроля.
 
+import type { ProfileType } from './emotions';
+
 export type QuizAnswer = 'I' | 'H';
 
 export interface QuizQuestion {
@@ -68,6 +70,44 @@ export interface ProfileInfo {
   details: string[];
   accent: string;
 }
+
+// Короткие карточки для экрана ручного выбора профиля (без прохождения теста)
+export interface ProfileCardInfo {
+  type: ProfileType;
+  title: string;
+  tagline: string;
+  bullets: string[];
+  accent: string;
+}
+
+export const PROFILE_CARDS: ProfileCardInfo[] = [
+  {
+    type: 'impulsive',
+    title: 'Импульсивный стиль регуляции',
+    tagline:
+      'Эмоции яркие и быстрые. Главная задача — успеть затормозить, прежде чем эмоция станет действием.',
+    bullets: [
+      'Действую сразу, не успев подумать',
+      'Эмоции вспыхивают быстро и ярко',
+      'Трудно ждать и следовать жёстким правилам',
+      'После вспышек — стыд и сожаления',
+    ],
+    accent: '#C2542C',
+  },
+  {
+    type: 'hypercontrol',
+    title: 'Гиперконтроль',
+    tagline:
+      'Сильный самоконтроль. Эмоции подавляются, а порядок, правила и перфекционизм занимают место спонтанности.',
+    bullets: [
+      'Сдерживаюсь, даже когда очень хочется выразить',
+      'Порядок и планирование — моя опора',
+      'Строг к себе, стремлюсь к идеалу',
+      'Просить о поддержке почти невозможно',
+    ],
+    accent: '#5C5DA3',
+  },
+];
 
 export const PROFILE_INFO: Record<'impulsive' | 'hypercontrol', ProfileInfo> = {
   impulsive: {
